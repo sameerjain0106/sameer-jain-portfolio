@@ -43,7 +43,7 @@ function ExampleSheet({ step }: { step: number }) {
   </div>;
 }
 
-export default function GrantedRoom({ active, scrollRoot }: { active: boolean; scrollRoot: HTMLElement | null }) {
+export default function GrantedRoom({ active, scrollRoot, hasEntered }: { active: boolean; scrollRoot: HTMLElement | null; hasEntered: boolean }) {
   const room = useRef<HTMLDivElement>(null);
   const chapter = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -264,7 +264,7 @@ export default function GrantedRoom({ active, scrollRoot }: { active: boolean; s
         </header>
       </div>
       <div className={styles.demoMount} data-native-scroll data-scene-paper data-granted-arrival="workbench">
-        <iframe ref={frame} src={scrollRoot ? "/demos/granted/index.html" : undefined}
+        <iframe ref={frame} src={hasEntered && scrollRoot ? "/demos/granted/index.html" : undefined}
           title="Granted dashboard and grant workbench with fictional data"
           sandbox="allow-scripts allow-forms allow-downloads" allow="clipboard-write"
           data-native-cursor data-no-dwell loading="lazy" height="760"

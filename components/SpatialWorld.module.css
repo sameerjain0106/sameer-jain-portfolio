@@ -6,6 +6,16 @@
 .panel { overflow: hidden; background: #cbc8f2; }
 .panel[data-panel="granted"] { background-color: #ff987f; }
 .panel[hidden] { display: none; }
+.panel[data-travel-edge]::after {
+  content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: linear-gradient(var(--seam-direction), rgb(23 31 83 / 13%), transparent);
+  animation: travelSeam 880ms linear both;
+}
+.panel[data-travel-edge="left"]::after { right: auto; width: 14px; --seam-direction: to right; }
+.panel[data-travel-edge="right"]::after { left: auto; width: 14px; --seam-direction: to left; }
+.panel[data-travel-edge="top"]::after { bottom: auto; height: 14px; --seam-direction: to bottom; }
+.panel[data-travel-edge="bottom"]::after { top: auto; height: 14px; --seam-direction: to top; }
+@keyframes travelSeam { 0%, 34%, 66%, 100% { opacity: 0; } 50% { opacity: 1; } }
 .panel { --field-pattern: repeating-radial-gradient(ellipse at 22% 40%, transparent 0 82px, currentColor 83px 84px, transparent 85px 160px); --field-size: 850px 650px; --field-speed: 34s; --field-opacity: .065; }
 .panel[data-panel="mri"] { --field-pattern: repeating-radial-gradient(ellipse at 90% 55%, transparent 0 50px, currentColor 51px 52px, transparent 53px 110px); --field-size: 1000px 720px; --field-speed: 29s; --field-opacity: .16; }
 .panel[data-panel="etf"] { --field-pattern: repeating-linear-gradient(118deg, transparent 0 94px, currentColor 95px 96px, transparent 97px 190px), repeating-linear-gradient(62deg, transparent 0 189px, currentColor 190px 191px, transparent 192px 380px); --field-size: 900px 750px; --field-speed: 38s; --field-opacity: .045; }
@@ -87,12 +97,12 @@
 .edge:hover, .edge:focus-visible { --gate-hover: 1; }
 .edge[data-charging=true] { --gate-hover: 1; }
 .edge[data-charging=true] .gateCharge { opacity: 1; }
-.edge[data-winding] .gateBody { animation: gateFill var(--charge-duration) linear var(--charge-offset) both; }
-.edge[data-winding] .gateCharge { animation: gateTrace var(--charge-duration) linear var(--charge-offset) both; }
+.edge[data-winding] .gateBody { animation: gateFill var(--charge-duration) linear both; }
+.edge[data-winding] .gateCharge { animation: gateTrace var(--charge-duration) linear both; }
 @keyframes gateFill { from { fill: var(--gate-ground); } to { fill: var(--gate-lit); } }
 @keyframes gateTrace { to { stroke-dashoffset: 0; } }
 @media (prefers-reduced-motion: no-preference) {
-  .edge[data-winding] .gateSurface { animation: gateGrow var(--charge-duration) linear var(--charge-offset) both; }
+  .edge[data-winding] .gateSurface { animation: gateGrow var(--charge-duration) linear both; }
 }
 @keyframes gateGrow { from { transform: scale(1.06); } to { transform: scale(1.18); } }
 .map { position: fixed; inset: 0; width: min(900px, calc(100vw - 32px)); max-height: calc(100svh - 32px); padding: 0; border: 0; border-radius: 24px; color: #172456; background: #f1efdc; overflow-y: auto; overscroll-behavior: contain; }

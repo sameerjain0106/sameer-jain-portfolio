@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent } from "react";
+import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import Link from "next/link";
 import { arrows, directions, neighbor, roomDestination, roomHref, roomIds, rooms, type Direction, type RoomAnchor, type RoomId } from "@/data/spatialRooms";
 import MriScrollJourney from "./MriScrollJourney";
@@ -19,13 +19,7 @@ import styles from "./SpatialWorld.module.css";
 type Mode = { kind: "idle" } | { kind: "map" } | { kind: "travel"; from: RoomId; to: RoomId };
 type World = { room: RoomId; visited: RoomId[]; mode: Mode };
 const HOLD_MS = 1050;
-// A single start time keeps the gate and the destination preview in step,
-// including a preview that mounts partway through the hold.
-function startCharge(node: HTMLElement, started: number) {
-  node.style.setProperty("--charge-offset", `${Math.min(0, started - performance.now())}ms`);
-  node.dataset.winding = "";
-}
-
+const PREPARE_AFTER_MS = 420;
 function travelFrames(x: number, y: number, incoming: boolean): Keyframe[] {
   const stretchX = x ? .065 : -.025;
   const stretchY = y ? .065 : -.025;
@@ -54,8 +48,8 @@ const gateEdgePaths: Record<Direction, string> = {
   down: "V100 H8",
 };
 
-const RoomPanel = memo(function RoomPanel({ id, active, entering, visible }: {
-  id: RoomId; active: boolean; entering: boolean; visible: boolean;
+const RoomPanel = memo(function RoomPanel({ id, active, entering, visible, hasEntered }: {
+  id: RoomId; active: boolean; entering: boolean; visible: boolean; hasEntered: boolean;
 }) {
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
   const panel = useRef<HTMLElement | null>(null);
@@ -81,14 +75,14 @@ const RoomPanel = memo(function RoomPanel({ id, active, entering, visible }: {
       {id === "entrance" && <SpatialEntrance active={contentActive} scrollRoot={scrollRoot} />}
       {id === "mri" && <MriScrollJourney active={contentActive} scrollRoot={scrollRoot} />}
       {id === "etf" && <SpatialEtfRoom active={contentActive} scrollRoot={scrollRoot} />}
-      {id === "granted" && <GrantedRoom active={contentActive} scrollRoot={scrollRoot} />}
+      {id === "granted" && <GrantedRoom active={contentActive} scrollRoot={scrollRoot} hasEntered={hasEntered} />}
     </div>
   </section>;
 });
 
 export default function SpatialWorld({ initialRoom }: { initialRoom: RoomId }) {
   const [world, setWorld] = useState<World>({ room: initialRoom, visited: [initialRoom], mode: { kind: "idle" } });
-  const [dwell, setDwell] = useState<Direction | null>(null);
+  const [preparedRoom, setPreparedRoom] = useState<RoomId | null>(null);
   const [reduced, setReduced] = useState(false);
   const [idlePaused, setIdlePaused] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -99,7 +93,8 @@ export default function SpatialWorld({ initialRoom }: { initialRoom: RoomId }) {
   const hoveredEdge = useRef<Direction | null>(null);
   const blockedEdge = useRef<Direction | null>(null);
   const holdTimer = useRef(0);
-  const hold = useRef<{ direction: Direction; started: number; edge: HTMLElement } | null>(null);
+  const prepareTimer = useRef(0);
+  const hold = useRef<{ direction: Direction; edge: HTMLElement } | null>(null);
   const preview = useRef<HTMLElement | null>(null);
   const inhibitedUntil = useRef(0);
   const finishTravel = useRef<(() => void) | null>(null);
@@ -117,19 +112,20 @@ export default function SpatialWorld({ initialRoom }: { initialRoom: RoomId }) {
     return !paused;
   });
 
-  const setPreview = useCallback((node: HTMLElement | null) => {
-    preview.current = node;
-    if (node && hold.current?.edge.hasAttribute("data-winding")) startCharge(node, hold.current.started);
-  }, []);
-
   const cancelHold = useCallback(() => {
     const pending = hold.current;
     if (!pending) return;
     window.clearTimeout(holdTimer.current);
+    window.clearTimeout(prepareTimer.current);
     delete pending.edge.dataset.winding;
-    if (preview.current) delete preview.current.dataset.winding;
+    pending.edge.dataset.charging = "false";
+    if (preview.current) {
+      preview.current.hidden = true;
+      delete preview.current.dataset.winding;
+      delete preview.current.dataset.destinationPreview;
+      preview.current = null;
+    }
     hold.current = null;
-    setDwell(null);
   }, []);
 
   const focusRoom = useCallback((id: RoomId) => {
@@ -236,12 +232,14 @@ export default function SpatialWorld({ initialRoom }: { initialRoom: RoomId }) {
     const options: KeyframeAnimationOptions = { duration: 880, fill: "both" };
     const departure = outgoing.animate(travelFrames(x, y, false), options);
     const arrival = incoming.animate(travelFrames(x, y, true), options);
-    // Confine the soft focus to peak travel speed, when the seam crosses the
-    // screen. Both rooms stay sharp while their content first paints or settles.
-    const blur = [outgoing, incoming].map(panel => panel.animate(
-      [{ filter: "blur(0px)" }, { filter: "blur(2px)" }, { filter: "blur(0px)" }],
-      { delay: 300, duration: 280, easing: "ease-in-out" },
-    ));
+    // Soften only the meeting edge. The later sibling paints in front even
+    // when a return trip reverses the ordering of two previously visited rooms.
+    const incomingOnTop = Boolean(outgoing.compareDocumentPosition(incoming) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const front = incomingOnTop ? incoming : outgoing;
+    const edgeDirection = incomingOnTop ? 1 : -1;
+    front.dataset.travelEdge = Math.abs(x) >= Math.abs(y)
+      ? (x * edgeDirection > 0 ? "left" : "right")
+      : (y * edgeDirection > 0 ? "top" : "bottom");
     arrival.onfinish = complete;
     window.addEventListener("resize", complete);
     return () => {
@@ -250,7 +248,7 @@ export default function SpatialWorld({ initialRoom }: { initialRoom: RoomId }) {
       window.removeEventListener("resize", complete);
       arrival.cancel();
       departure.cancel();
-      blur.forEach(effect => effect.cancel());
+      delete front.dataset.travelEdge;
     };
   }, [world.mode]);
 
@@ -277,6 +275,7 @@ export default function SpatialWorld({ initialRoom }: { initialRoom: RoomId }) {
       const pending = hold.current;
       if (!pending) return;
       window.clearTimeout(holdTimer.current);
+      window.clearTimeout(prepareTimer.current);
       const delay = inhibitedUntil.current - performance.now();
       if (delay > 0) {
         delete pending.edge.dataset.winding;
@@ -285,9 +284,18 @@ export default function SpatialWorld({ initialRoom }: { initialRoom: RoomId }) {
         return;
       }
       if (!pending.edge.matches(":hover") || document.hidden || hasSelectedText()) { cancelHold(); return; }
-      pending.started = performance.now();
-      startCharge(pending.edge, pending.started);
-      if (preview.current) startCharge(preview.current, pending.started);
+      pending.edge.dataset.winding = "";
+      if (preview.current) preview.current.dataset.winding = "";
+      const destination = neighbor(worldRef.current.room, pending.direction);
+      // A quick pass only shows the preview. During a deliberate hold, prepare
+      // one inert project shell before the slide. Embeds still wait for entry.
+      if (destination && destination !== "entrance" && !worldRef.current.visited.includes(destination)) {
+        prepareTimer.current = window.setTimeout(() => {
+          if (hold.current === pending && !document.hidden && pending.edge.matches(":hover")) {
+            startTransition(() => setPreparedRoom(destination));
+          }
+        }, PREPARE_AFTER_MS);
+      }
       holdTimer.current = window.setTimeout(() => {
         if (hold.current !== pending) return;
         const state = worldRef.current;
@@ -320,8 +328,13 @@ export default function SpatialWorld({ initialRoom }: { initialRoom: RoomId }) {
       if (hold.current?.direction === edge) return;
       cancelHold();
       if (!gate) return;
-      hold.current = { direction: edge, started: 0, edge: gate };
-      setDwell(edge);
+      hold.current = { direction: edge, edge: gate };
+      gate.dataset.charging = "true";
+      preview.current = root.current?.querySelector<HTMLElement>(`[data-preview-room="${target}"]`) ?? null;
+      if (preview.current) {
+        preview.current.dataset.destinationPreview = target;
+        preview.current.hidden = false;
+      }
       scheduleHold();
     };
     // An intentional entry can finish once wheel momentum has settled.
@@ -412,6 +425,7 @@ export default function SpatialWorld({ initialRoom }: { initialRoom: RoomId }) {
 
   const traveling = world.mode.kind === "travel";
   const current = rooms[world.room];
+  const panels = preparedRoom && !world.visited.includes(preparedRoom) ? [...world.visited, preparedRoom] : world.visited;
   return <AmbientMotionProvider value={!idlePaused}><div ref={root} className={styles.world} data-world-room={world.room} data-world-mode={world.mode.kind} data-reduced-motion={reduced} data-idle-paused={idlePaused}
     style={{ "--room-color": current.color, "--charge-duration": `${HOLD_MS}ms` } as CSSProperties}>
     <a href="#room-navigation" className={styles.skip}>Skip to room navigation</a>
@@ -424,14 +438,17 @@ export default function SpatialWorld({ initialRoom }: { initialRoom: RoomId }) {
       </button>
     </header>
     <div className={styles.rooms}>
-      {world.visited.map(id => <RoomPanel key={id} id={id} active={world.mode.kind === "idle" && world.room === id} entering={world.mode.kind === "travel" && world.mode.to === id} visible={world.room === id || (world.mode.kind === "travel" && world.mode.to === id)} />)}
+      {panels.map(id => <RoomPanel key={id} id={id} hasEntered={world.visited.includes(id)} active={world.mode.kind === "idle" && world.room === id} entering={world.mode.kind === "travel" && world.mode.to === id} visible={world.room === id || (world.mode.kind === "travel" && world.mode.to === id)} />)}
     </div>
-    {dwell && neighbor(world.room, dwell) && <DestinationPreview room={neighbor(world.room, dwell)!} direction={dwell} progressRef={setPreview} />}
+    {directions.map(direction => {
+      const target = neighbor(world.room, direction);
+      return target && <DestinationPreview key={target} room={target} direction={direction} />;
+    })}
     <nav id="room-navigation" aria-label="Adjacent rooms" className={styles.edges} aria-hidden={traveling} ref={node => { if (node) node.inert = traveling; }}>
       {directions.map(direction => {
         const target = neighbor(world.room, direction);
         return target && <a key={direction} href={roomHref(target)} onClick={event => followLink(event, target)}
-          className={`${styles.edge} ${styles[direction]}`} data-edge={direction} data-destination={target} data-charging={dwell === direction}
+          className={`${styles.edge} ${styles[direction]}`} data-edge={direction} data-destination={target} data-charging="false"
           style={{ "--gate-ground": rooms[target].color } as CSSProperties}
           aria-label={`${rooms[target].edgeLabel}, ${direction}. Hold pointer at the edge or activate to enter.`}>
           <svg className={styles.gateSurface} viewBox={direction === "left" || direction === "right" ? "0 0 100 300" : "0 0 300 100"} preserveAspectRatio="none" aria-hidden="true">

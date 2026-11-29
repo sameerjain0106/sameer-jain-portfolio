@@ -1,13 +1,13 @@
 import Image from "next/image";
-import type { CSSProperties, Ref } from "react";
+import type { CSSProperties } from "react";
 import { rooms, type Direction, type RoomId } from "@/data/spatialRooms";
 import styles from "./DestinationPreview.module.css";
 
-/** Charging never mounts another live room or WebGL scene. */
-export default function DestinationPreview({ room, direction, progressRef }: { room: RoomId; direction: Direction; progressRef?: Ref<HTMLElement> }) {
-  return <aside ref={progressRef} className={styles.preview} data-destination-preview={room} data-direction={direction} aria-hidden="true"
+/** Lightweight artwork shared across repeated hovers at the same gate. */
+export default function DestinationPreview({ room, direction }: { room: RoomId; direction: Direction }) {
+  return <aside hidden className={styles.preview} data-preview-room={room} data-direction={direction} aria-hidden="true"
     style={{ "--preview-room-color": rooms[room].color } as CSSProperties}>
-    <div className={styles.window}><div className={styles.content}>
+    <div className={styles.window} data-preview-window><div className={styles.sheet} data-preview-sheet><div className={styles.content}>
       <span className={styles.eyebrow}>Through here / {rooms[room].short}</span>
       <strong className={styles.title}>{rooms[room].edgeLabel}</strong>
       <div className={styles.art}>
@@ -26,6 +26,6 @@ export default function DestinationPreview({ room, direction, progressRef }: { r
       </div>
       <p className={styles.description}>{rooms[room].description}</p>
       <span className={styles.hold}>Keep holding to enter <span>↗</span></span>
-    </div></div>
+    </div></div></div>
   </aside>;
 }
