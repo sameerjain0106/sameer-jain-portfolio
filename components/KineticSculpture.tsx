@@ -14,11 +14,11 @@ const palettes: Record<Kind, [number[], number[]]> = {
 };
 
 // Decorative parametric surfaces. These never encode research or medical data.
-const vertexSource = `
+const vertexSource = (kind: Kind) => `
 precision highp float;
 attribute vec2 aUv;
 uniform float uTime;
-uniform float uKind;
+const float uKind = ${kinds[kind].toFixed(1)};
 uniform vec2 uPointer;
 uniform mat4 uProjection;
 varying vec3 vNormal;
@@ -112,7 +112,7 @@ export default function KineticSculpture({ kind, active, scrollRoot }: {
     if (!node || !element) return;
     const gl = element.getContext("webgl", { alpha: true, antialias: true, premultipliedAlpha: false, powerPreference: "low-power" });
     if (!gl) return;
-    let frame = 0, previous = 0, elapsed = 0;
+    let frame = 0, timer = 0, deadline = 0, previous = 0, elapsed = 0;
     let disposed = false, lost = false;
     let pointerX = 0, pointerY = 0, targetX = 0, targetY = 0;
     const visibilityGate = node.parentElement?.closest<HTMLElement>("[data-kinetic-occluded]");
@@ -121,10 +121,9 @@ export default function KineticSculpture({ kind, active, scrollRoot }: {
       const shader = gl.createShader(type);
       if (!shader) return null;
       gl.shaderSource(shader, source); gl.compileShader(shader);
-      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) { gl.deleteShader(shader); return null; }
       return shader;
     };
-    const vertex = compile(gl.VERTEX_SHADER, vertexSource);
+    const vertex = compile(gl.VERTEX_SHADER, vertexSource(kind));
     const fragment = compile(gl.FRAGMENT_SHADER, fragmentSource);
     const program = gl.createProgram();
     if (!vertex || !fragment || !program) {
@@ -132,6 +131,8 @@ export default function KineticSculpture({ kind, active, scrollRoot }: {
       return;
     }
     gl.attachShader(program, vertex); gl.attachShader(program, fragment); gl.linkProgram(program);
+    // A failed shader also fails linking. Let the driver compile both before
+    // synchronizing once on the linked program.
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) { gl.deleteProgram(program); gl.deleteShader(vertex); gl.deleteShader(fragment); return; }
     const columns = kind === "orbit" ? 160 : 112;
     const rows = kind === "orbit" ? 18 : 32;
@@ -153,7 +154,6 @@ export default function KineticSculpture({ kind, active, scrollRoot }: {
     const time = gl.getUniformLocation(program,"uTime");
     const pointer = gl.getUniformLocation(program,"uPointer");
     const projection = gl.getUniformLocation(program,"uProjection");
-    gl.uniform1f(gl.getUniformLocation(program,"uKind"),kinds[kind]);
     gl.uniform3fv(gl.getUniformLocation(program,"uColorA"),palettes[kind][0]);
     gl.uniform3fv(gl.getUniformLocation(program,"uColorB"),palettes[kind][1]);
     gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.clearColor(0,0,0,0);
@@ -165,25 +165,53 @@ export default function KineticSculpture({ kind, active, scrollRoot }: {
     };
     const advance = (now: number) => {
       const delta = previous ? Math.max(0,(now-previous)/1000) : 0;
-      previous=now; elapsed+=delta;
+      previous=Math.max(previous,now); elapsed+=delta;
       const ease=1-Math.exp(-delta*5);
       pointerX+=(targetX-pointerX)*ease; pointerY+=(targetY-pointerY)*ease;
     };
     const running = () => !disposed && !lost && node.dataset.ambientRunning === "true";
-    const render = (now: number) => {
+    const idleInterval = 1000 / 30;
+    const pointerInterval = 1000 / 60;
+    const steering = () => Math.abs(targetX-pointerX) + Math.abs(targetY-pointerY) > .006;
+    function stopDrawing() {
+      if (timer) window.clearTimeout(timer);
+      if (frame) cancelAnimationFrame(frame);
+      frame=timer=deadline=0;
+    }
+    function queueFrame() {
+      timer=0;
+      if (!frame && !occluded && running()) frame=requestAnimationFrame(render);
+    }
+    function render(now: number) {
       frame=0;
       if (!running() || occluded) return;
+      if (now + 1 < deadline) { queueFrame(); return; }
       advance(now);
-      draw(); frame=requestAnimationFrame(render);
+      draw();
+      // The idle turn takes about a minute. Let the GPU sleep between poses
+      // while retaining a faster update when the pointer steers the sculpture.
+      const interval=steering() ? pointerInterval : idleInterval;
+      deadline=(deadline && now-deadline<interval ? deadline : now)+interval;
+      const delay=deadline-performance.now()-6;
+      if (delay>0) timer=window.setTimeout(queueFrame,delay);
+      else queueFrame();
+    }
+    const steer = (x: number, y: number) => {
+      const now = performance.now();
+      if (previous) advance(now);
+      targetX=x; targetY=y;
+      if (!occluded && steering() && deadline-now>pointerInterval) {
+        stopDrawing();
+        queueFrame();
+      }
     };
     const sync = () => {
       const active = running();
       if (active && !occluded) {
-        if (!frame) frame=requestAnimationFrame(render);
+        if (!timer && !frame) queueFrame();
         return;
       }
-      cancelAnimationFrame(frame);
-      frame=0;
+      stopDrawing();
       // Keep phase across a transparent fade without rendering a frame. An
       // offscreen or paused sculpture keeps the original frozen clock.
       if (occluded && (active || previous)) advance(performance.now());
@@ -220,21 +248,18 @@ export default function KineticSculpture({ kind, active, scrollRoot }: {
     const section = node.closest("section");
     const move = (event: PointerEvent) => {
       if (event.pointerType !== "mouse" || node.dataset.ambientRunning !== "true") return;
-      if (occluded && previous) advance(performance.now());
-      targetX=(event.clientX/window.innerWidth-.5)*2;
-      targetY=(event.clientY/window.innerHeight-.5)*2;
+      steer((event.clientX/window.innerWidth-.5)*2,(event.clientY/window.innerHeight-.5)*2);
     };
     const leave = () => {
-      if (occluded && previous) advance(performance.now());
-      targetX=0; targetY=0;
+      steer(0,0);
     };
     section?.addEventListener("pointermove",move,{passive:true}); section?.addEventListener("pointerleave",leave);
-    const contextLost = (event: Event) => { event.preventDefault(); lost=true; cancelAnimationFrame(frame); frame=0; setReady(false); };
+    const contextLost = (event: Event) => { event.preventDefault(); lost=true; stopDrawing(); setReady(false); };
     const contextRestored = () => setGeneration(value=>value+1);
     element.addEventListener("webglcontextlost",contextLost); element.addEventListener("webglcontextrestored",contextRestored);
     resize(); sync();
     return () => {
-      disposed=true; cancelAnimationFrame(frame); stateObserver.disconnect(); occlusionObserver?.disconnect(); resizeObserver.disconnect();
+      disposed=true; stopDrawing(); stateObserver.disconnect(); occlusionObserver?.disconnect(); resizeObserver.disconnect();
       section?.removeEventListener("pointermove",move); section?.removeEventListener("pointerleave",leave);
       element.removeEventListener("webglcontextlost",contextLost); element.removeEventListener("webglcontextrestored",contextRestored);
       gl.deleteBuffer(vertices); gl.deleteBuffer(faces); gl.deleteProgram(program); gl.deleteShader(vertex); gl.deleteShader(fragment);

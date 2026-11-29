@@ -29,25 +29,28 @@ export default function MriPipeline({ active, scrollRoot }: { active: boolean; s
     if (!active || !scrollRoot || !section || !journey) return;
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
     const chapters = Array.from(journey.querySelectorAll<HTMLElement>("[data-pipeline-step]"));
+    const illustration = section.querySelector<SVGSVGElement>("svg")!;
     const counter = section.querySelector<HTMLElement>("[data-pipeline-counter]");
     let frame = 0;
     let dirty = true;
     let disposed = false;
     let visible = true;
-    let stops: number[] = [];
+    let boundaries: number[] = [];
     let previousProgress = Number.NaN;
     let previousCurrent = -1;
     const published = new Map<string, string>();
     function setVisual(name: string, value: string) {
       if (published.get(name) === value) return;
       published.set(name, value);
-      section!.style.setProperty(name, value);
+      illustration.style.setProperty(name, value);
     }
 
     function measure() {
       const viewportTop = scrollRoot!.getBoundingClientRect().top + scrollRoot!.clientTop;
-      const anchor = scrollRoot!.clientHeight * .54;
-      stops = chapters.map(node => node.getBoundingClientRect().top - viewportTop + scrollRoot!.scrollTop + node.offsetHeight * .4 - anchor);
+      const height = scrollRoot!.clientHeight;
+      const offset = scrollRoot!.scrollTop - viewportTop - height * .54;
+      const stops = chapters.map(node => node.getBoundingClientRect().top + offset + node.offsetHeight * .4);
+      boundaries = [stops[0] - Math.max(120, height * .32), ...stops];
       dirty = false;
     }
 
@@ -58,24 +61,16 @@ export default function MriPipeline({ active, scrollRoot }: { active: boolean; s
       const scroll = scrollRoot!.scrollTop;
       // Each chapter resolves one assembly step; adjacent chapters interpolate in reverse too.
       let progress = 0;
-      const lead = Math.max(120, scrollRoot!.clientHeight * .32);
-      const boundaries = [stops[0] - lead, ...stops];
       for (let i = 0; i < steps.length; i++) {
         progress += clamp((scroll - boundaries[i]) / Math.max(1, boundaries[i + 1] - boundaries[i]));
       }
       if (motion.matches) progress = steps.length;
       if (progress === previousProgress) return;
       previousProgress = progress;
-      const amounts = steps.map((_, i) => clamp(progress - i));
-      const [features, groups, clusters, evaluation] = amounts;
-      setVisual("--pipeline-features", String(features));
-      setVisual("--pipeline-groups", String(groups));
-      setVisual("--pipeline-clusters", String(clusters));
-      setVisual("--pipeline-evaluation", String(evaluation));
-      setVisual("--pipeline-source-x", `${(1 - features) * 115}px`);
-      setVisual("--pipeline-source-y", `${(1 - features) * 90}px`);
-      setVisual("--pipeline-source-scale", String(1.75 - features * .75));
-      setVisual("--pipeline-source-turn", `${(1 - features) * -7}deg`);
+      setVisual("--pipeline-features", String(clamp(progress)));
+      setVisual("--pipeline-groups", String(clamp(progress - 1)));
+      setVisual("--pipeline-clusters", String(clamp(progress - 2)));
+      setVisual("--pipeline-evaluation", String(clamp(progress - 3)));
       section!.dataset.pipelineProgress = (progress / steps.length).toFixed(4);
       const current = Math.max(0, Math.min(steps.length - 1, Math.round(progress) - 1));
       if (current !== previousCurrent) {

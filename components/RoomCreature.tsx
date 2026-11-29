@@ -64,7 +64,6 @@ function BackgroundResident({ host, room, active, paused, input }: CreatureProps
     if (!pinning || !node || !drawing || !coordinateSpace || !scroller) return;
     const fine = matchMedia("(min-width: 900px) and (hover: hover) and (pointer: fine)");
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-    const headNode = drawing.querySelector<SVGGElement>("[data-creature-head]")!;
     const artNode = drawing.querySelector<SVGGElement>("[data-creature-art]")!;
     const pupils = Array.from(drawing.querySelectorAll<SVGGElement>("[data-creature-eye]"));
     const brows = Array.from(drawing.querySelectorAll<SVGPathElement>("[data-creature-brow]"));
@@ -75,7 +74,7 @@ function BackgroundResident({ host, room, active, paused, input }: CreatureProps
     let needsAim = false;
     let focused = document.hasFocus();
     let frame = 0, lastTime = 0, width = 1, height = 1;
-    let renderedWidth = 0, renderedHeight = 0;
+    let renderedWidth = 0, renderedHeight = 0, artworkScale = 1;
     let lastGaze = "", lastBrow = "", lastHead = "";
     let blinkAnimations: Animation[] = [];
     const automaticBlinkTimers = new Set<number>();
@@ -118,10 +117,10 @@ function BackgroundResident({ host, room, active, paused, input }: CreatureProps
         const viewBox = `0 0 ${width} ${height}`;
         drawing!.setAttribute("viewBox", viewBox); coordinateSpace!.setAttribute("viewBox", viewBox);
         const fillScale = Math.max(width / 240, height / 220) * .96;
-        const scale = continuous ? Math.min(fillScale, width / 180) : fillScale;
-        const offsetX = width * .5 - 120 * scale, offsetY = height * .52 - 110 * scale;
-        artNode.setAttribute("transform", `translate(${offsetX} ${offsetY}) scale(${scale})`);
-        node!.style.setProperty("--creature-scale", String(scale));
+        artworkScale = continuous ? Math.min(fillScale, width / 180) : fillScale;
+        const offsetX = width * .5 - 120 * artworkScale, offsetY = height * .52 - 110 * artworkScale;
+        artNode.setAttribute("transform", `translate(${offsetX} ${offsetY}) scale(${artworkScale})`);
+        node!.style.setProperty("--creature-scale", String(artworkScale));
         renderedWidth = width; renderedHeight = height;
       }
       // Keep the coordinate SVG outside the composited idle wrapper: idle motion
@@ -133,10 +132,15 @@ function BackgroundResident({ host, room, active, paused, input }: CreatureProps
       const gazeStrength = paused ? .55 : 1, headStrength = paused ? .35 : 1;
       const turn = head.x * 4 * headStrength;
       const tx = head.x * 2 * headStrength, ty = (head.y * 1.5 - head.interest * 1.8) * headStrength;
-      const headTransform = `translate(${tx} ${ty}) rotate(${turn} 120 110)`;
+      // Rotate the complete drawing around the artwork's (120, 110) pivot.
+      // Its viewport position is (50%, 52%). Keeping this transform outside
+      // the SVG artwork avoids invalidating the gradient-filled body on aim.
+      const headTransform = tx || ty || turn
+        ? `translate3d(${tx * artworkScale}px, ${ty * artworkScale}px, 0) rotate(${turn}deg)`
+        : "";
       const gaze = `translate(${(eyes.x * 6 * gazeStrength).toFixed(3)}px, ${(eyes.y * 6 * gazeStrength).toFixed(3)}px)`;
       const brow = `translateY(${(-head.interest * 2 * headStrength).toFixed(3)}px)`;
-      if (headTransform !== lastHead) { headNode.setAttribute("transform", headTransform); lastHead = headTransform; }
+      if (headTransform !== lastHead) { drawing!.style.transform = headTransform; lastHead = headTransform; }
       // Scope changing styles to the tiny moving parts instead of invalidating
       // inherited custom properties throughout every full-screen SVG descendant.
       if (gaze !== lastGaze) { pupils.forEach(pupil => { pupil.style.transform = gaze; }); lastGaze = gaze; }
@@ -300,39 +304,37 @@ function BackgroundResident({ host, room, active, paused, input }: CreatureProps
   return <div ref={pin} className={styles.pin} data-continuous={continuous || undefined} aria-hidden="true"><div ref={root} className={styles.creature} data-room-creature={room} data-active={active} data-paused={paused} data-creature-visible="false" aria-hidden="true"
     style={{ "--creature-ink": resident.shade } as CSSProperties}>
     <div className={styles.idle} data-creature-idle={room}>
-    <svg ref={svg} data-creature-drawing data-creature-body-mode={bodyReady ? "cached" : "vector"} viewBox="0 0 1440 900" preserveAspectRatio="none" fill="none" focusable="false">
+    <svg ref={svg} className={styles.drawing} data-creature-drawing data-creature-head data-creature-body-mode={bodyReady ? "cached" : "vector"} viewBox="0 0 1440 900" preserveAspectRatio="none" fill="none" focusable="false">
       <defs>
         <linearGradient id={`${uid}-body`} x1="48" y1="40" x2="189" y2="215" gradientUnits="userSpaceOnUse"><stop stopColor={resident.light} stopOpacity=".9" /><stop offset=".43" stopColor={resident.color} stopOpacity=".82" /><stop offset="1" stopColor={resident.shade} stopOpacity=".65" /></linearGradient>
         <linearGradient id={`${uid}-edge`} x1="50" y1="45" x2="185" y2="202" gradientUnits="userSpaceOnUse"><stop stopColor={resident.light} /><stop offset=".42" stopColor={resident.color} /><stop offset="1" stopColor={resident.shade} /></linearGradient>
         <radialGradient id={`${uid}-iris`}><stop stopColor="#173bd3" /><stop offset="1" stopColor="#14234f" /></radialGradient>
       </defs>
       <g data-creature-art>
-        <g data-creature-head>
-          {cachedBody && <image data-creature-body-image href="/creatures/etf-resident.svg" x="8" y="14" width="228" height="218.8000030517578"
-            preserveAspectRatio="none" opacity={bodyReady ? 1 : 0}
-            onLoad={() => setBodyReady(true)} onError={() => { setBodyFailed(true); setBodyReady(false); }} />}
-          <g data-creature-body-vector display={bodyReady ? "none" : undefined}>
-          <path d={resident.body} transform="translate(4 6)" fill={resident.shade} opacity=".12" fillRule="evenodd" />
-          <path d={resident.body} fill={`url(#${uid}-body)`} stroke={`url(#${uid}-edge)`} strokeWidth="2.4" fillRule="evenodd" />
-          <path d={resident.seam} stroke={resident.shade} strokeOpacity=".5" strokeWidth="1.6" strokeLinecap="round" />
-          <path d={resident.glint} stroke={resident.light} strokeWidth="3" strokeOpacity=".8" strokeLinecap="round" />
-          </g>
-          {resident.eyes.map((eye, i) => <g key={i} transform={`translate(${eye.x} ${eye.y}) rotate(${eye.turn})`}>
-            <path data-creature-brow d={`M${-eye.rx - 1} ${-eye.ry - 7}Q0 ${-eye.ry - 13} ${eye.rx + 1} ${-eye.ry - 7}`} stroke={resident.shade} strokeWidth="2.1" strokeLinecap="round" />
-            <g className={styles.clickEye} data-creature-click-eye={i}>
-            <g className={styles.eye} data-creature-auto-eye={i} style={{ "--blink-delay": `${i * -1.17}s` } as CSSProperties}>
-              <ellipse rx={eye.rx + 1.5} ry={eye.ry + 1.5} fill={resident.shade} fillOpacity=".6" />
-              <ellipse rx={eye.rx} ry={eye.ry} fill="#fffbea" />
-              <ellipse cx={-eye.rx * .28} cy={-eye.ry * .2} rx={eye.rx * .64} ry={eye.ry * .8} fill="#fff" fillOpacity=".65" />
-              <g data-creature-eye={i}>
-                <ellipse rx={eye.rx * .42} ry={eye.ry * .43} fill={`url(#${uid}-iris)`} />
-                <ellipse rx={eye.rx * .2} ry={eye.ry * .27} fill="#14234f" />
-                <circle cx="-1.8" cy="-3.2" r="1.8" fill="#fffbea" />
-              </g>
-            </g>
-            </g>
-          </g>)}
+        {cachedBody && <image data-creature-body-image href="/creatures/etf-resident.svg" x="8" y="14" width="228" height="218.8000030517578"
+          preserveAspectRatio="none" opacity={bodyReady ? 1 : 0}
+          onLoad={() => setBodyReady(true)} onError={() => { setBodyFailed(true); setBodyReady(false); }} />}
+        <g data-creature-body-vector display={bodyReady ? "none" : undefined}>
+        <path d={resident.body} transform="translate(4 6)" fill={resident.shade} opacity=".12" fillRule="evenodd" />
+        <path d={resident.body} fill={`url(#${uid}-body)`} stroke={`url(#${uid}-edge)`} strokeWidth="2.4" fillRule="evenodd" />
+        <path d={resident.seam} stroke={resident.shade} strokeOpacity=".5" strokeWidth="1.6" strokeLinecap="round" />
+        <path d={resident.glint} stroke={resident.light} strokeWidth="3" strokeOpacity=".8" strokeLinecap="round" />
         </g>
+        {resident.eyes.map((eye, i) => <g key={i} transform={`translate(${eye.x} ${eye.y}) rotate(${eye.turn})`}>
+          <path data-creature-brow d={`M${-eye.rx - 1} ${-eye.ry - 7}Q0 ${-eye.ry - 13} ${eye.rx + 1} ${-eye.ry - 7}`} stroke={resident.shade} strokeWidth="2.1" strokeLinecap="round" />
+          <g className={styles.clickEye} data-creature-click-eye={i}>
+          <g className={styles.eye} data-creature-auto-eye={i} style={{ "--blink-delay": `${i * -1.17}s` } as CSSProperties}>
+            <ellipse rx={eye.rx + 1.5} ry={eye.ry + 1.5} fill={resident.shade} fillOpacity=".6" />
+            <ellipse rx={eye.rx} ry={eye.ry} fill="#fffbea" />
+            <ellipse cx={-eye.rx * .28} cy={-eye.ry * .2} rx={eye.rx * .64} ry={eye.ry * .8} fill="#fff" fillOpacity=".65" />
+            <g data-creature-eye={i}>
+              <ellipse rx={eye.rx * .42} ry={eye.ry * .43} fill={`url(#${uid}-iris)`} />
+              <ellipse rx={eye.rx * .2} ry={eye.ry * .27} fill="#14234f" />
+              <circle cx="-1.8" cy="-3.2" r="1.8" fill="#fffbea" />
+            </g>
+          </g>
+          </g>
+        </g>)}
       </g>
     </svg>
     </div>

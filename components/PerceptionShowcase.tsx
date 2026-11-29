@@ -120,6 +120,7 @@ export default function PerceptionShowcase({ scrollRoot, isActive = true, embedd
     let disposed = false;
     let measurementsDirty = true;
     let geometryDirty = true;
+    let scrollPosition = 0;
     let positions: number[] = [];
     let sectionTop = 0;
     let sectionBottom = 0;
@@ -153,8 +154,8 @@ export default function PerceptionShowcase({ scrollRoot, isActive = true, embedd
 
     function measureGeometry() {
       const view = measureViewport();
-      const scroll = scrollRoot?.scrollTop ?? window.scrollY;
-      const offset = scroll - view.top;
+      scrollPosition = scrollRoot?.scrollTop ?? window.scrollY;
+      const offset = scrollPosition - view.top;
       const bounds = root.current!.getBoundingClientRect();
       sectionTop = bounds.top + offset;
       sectionBottom = bounds.bottom + offset;
@@ -174,7 +175,7 @@ export default function PerceptionShowcase({ scrollRoot, isActive = true, embedd
         // Embedded chapters keep stable content coordinates during scrolling.
         // Standalone pages still remeasure because preceding page content can move.
         const view = geometryDirty || !embedded ? measureGeometry() : viewport.current;
-        const scroll = scrollRoot?.scrollTop ?? window.scrollY;
+        const scroll = scrollPosition;
         if (!view.width || !view.height || sectionBottom <= scroll || sectionTop >= scroll + view.height) { previousTime = null; return; }
         if (openingArt) {
           const arrive = clamp((scroll + view.height * .94 - sectionTop) / (view.height * .67));
@@ -239,6 +240,18 @@ export default function PerceptionShowcase({ scrollRoot, isActive = true, embedd
     }
     function schedule() { if (!disposed && frame === null && !document.hidden && enabled.matches && root.current?.dataset.active === "true") frame = requestAnimationFrame(render); }
     function updateProgress() { if (disposed) return; measurementsDirty = true; schedule(); }
+    function onScroll() {
+      if (!enabled.matches) return;
+      if (embedded && !geometryDirty && scrollRoot) {
+        scrollPosition = scrollRoot.scrollTop;
+        if (sectionBottom <= scrollPosition || sectionTop >= scrollPosition + viewport.current.height) {
+          measurementsDirty = true;
+          previousTime = null;
+          return;
+        }
+      }
+      updateProgress();
+    }
     function refresh() { if (disposed) return; geometryDirty = true; updateProgress(); }
     function resize() { if (disposed) return; measureViewport(); refresh(); }
     function pause() {
@@ -257,7 +270,7 @@ export default function PerceptionShowcase({ scrollRoot, isActive = true, embedd
     kick.current = schedule;
     resize();
     void document.fonts.ready.then(() => { if (!disposed) refresh(); });
-    scrollTarget.addEventListener("scroll", updateProgress, { passive: true });
+    scrollTarget.addEventListener("scroll", onScroll, { passive: true });
     scrollRoot?.addEventListener("spatial:entered", resize);
     window.addEventListener("resize", resize);
     document.addEventListener("visibilitychange", visibility);
@@ -267,7 +280,7 @@ export default function PerceptionShowcase({ scrollRoot, isActive = true, embedd
       kick.current = null;
       pause();
       observer?.disconnect();
-      scrollTarget.removeEventListener("scroll", updateProgress);
+      scrollTarget.removeEventListener("scroll", onScroll);
       scrollRoot?.removeEventListener("spatial:entered", resize);
       window.removeEventListener("resize", resize);
       document.removeEventListener("visibilitychange", visibility);

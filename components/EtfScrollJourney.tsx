@@ -75,6 +75,7 @@ export default function EtfScrollJourney({ active, scrollRoot }: { active: boole
     const enabled = matchMedia("(min-width: 900px) and (prefers-reduced-motion: no-preference)");
     const artwork = Array.from(visual.querySelectorAll<HTMLElement>("[data-etf-art]"));
     const sheets = Array.from(visual.querySelectorAll<HTMLElement>("[data-etf-evidence]"));
+    const evidenceStrip = visual.querySelector<HTMLElement>("[data-etf-evidence-strip]");
     const progressBar = visual.querySelector<HTMLElement>("[data-etf-progress-bar]");
     let frame = 0, disposed = false, previous = Number.NaN, geometryDirty = true;
     let height = 0, sectionTop = 0, sectionBottom = 0;
@@ -135,7 +136,7 @@ export default function EtfScrollJourney({ active, scrollRoot }: { active: boole
       // progress through every illustrated chapter in the sticky stage.
       setPaint("ground", visual, "background-color", mix(story[base].ground, story[next].ground, blend));
       setPaint("progress", progressBar, "transform", `scaleX(${progress / (story.length - 1)})`);
-      sheets.forEach((sheet, index) => setPaint(`sheet-${index}`, sheet, "transform", `translateY(${(index - base - blend) * 100}%)`));
+      setPaint("evidence", evidenceStrip, "transform", `translateY(${-(base + blend) * 100}%)`);
       // Each phase only animates the illustration in its own sheet.
       setPaint("--gather", sheets[0], "--gather", String(clamp(progress / .65)));
       setPaint("--window", sheets[1], "--window", String(.3 + .7 * clamp((progress - .5) / .5)));
@@ -171,7 +172,9 @@ export default function EtfScrollJourney({ active, scrollRoot }: { active: boole
   return <section ref={root} className={styles.journey} data-etf-journey data-vertical-story aria-label="From market features to sealed ETF evidence">
     <noscript><style>{`.${styles.journey}{display:block!important}.${styles.stage}{display:none!important}.${styles.track}{grid-area:auto!important}.${styles.beat}{display:block!important;min-height:0!important;background:var(--beat-ground)!important}.${styles.copy}{width:auto!important;margin-left:0!important;max-width:760px}.${styles.inlineArt}{display:block!important;max-width:800px}`}</style></noscript>
     <div ref={stage} className={styles.stage} data-etf-story-stage data-room-surface data-surface-positioned aria-hidden="true">
-      {story.map((beat, index) => <div key={beat.id} className={`${styles.sheet} ${styles[`sheet${index}`]}`} data-etf-evidence={index} style={{ transform: `translateY(${index * 100}%)` }}><div className={styles.art} data-etf-art><ResearchArt index={index} /></div></div>)}
+      <div className={styles.evidenceStrip} data-etf-evidence-strip>
+        {story.map((beat, index) => <div key={beat.id} className={`${styles.sheet} ${styles[`sheet${index}`]}`} data-etf-evidence={index} style={{ top: `${index * 100}%` }}><div className={styles.art} data-etf-art><ResearchArt index={index} /></div></div>)}
+      </div>
       <div className={styles.progress}><span ref={chapterWord}>{story[0].word}</span><i><b data-etf-progress-bar /></i><span ref={chapterCount}>01 / 05</span></div>
     </div>
     <div className={styles.track}>{story.map((beat, index) => <article key={beat.id} ref={el => { beats.current[index] = el; }} className={styles.beat} data-journey-scene={index} data-room-surface data-surface-flow aria-labelledby={`${uid}-${beat.id}`} style={{ "--beat-ground": beat.ground } as CSSProperties}>

@@ -92,7 +92,8 @@
   .copy h1 { font-size: clamp(54px, 6.8vw, 104px); }
   .copy h2 { font-size: clamp(54px, 6.1vw, 94px); }
   .inlineArt { display: none; }
-  .sheet { position: absolute; inset: 0; pointer-events: none; }
+  .evidenceStrip { position: absolute; inset: 0; }
+  .sheet { position: absolute; inset-inline: 0; height: 100%; pointer-events: none; }
   .art { position: absolute; width: 48%; right: 6%; top: calc(50% + 15px); transform: translateY(-50%) scale(var(--art-fit, 1)); transform-origin: center; }
   .sheet1 .art, .sheet3 .art { left: 6%; right: auto; }
   .sheet0 .art { width: 46%; }

@@ -11,7 +11,7 @@ export default function DestinationPreview({ room, direction, progressRef }: { r
       <span className={styles.eyebrow}>Through here / {rooms[room].short}</span>
       <strong className={styles.title}>{rooms[room].edgeLabel}</strong>
       <div className={styles.art}>
-        {room === "mri" && <div className={styles.scanPlate}><div className={styles.scan}><Image src="/projects/brain-tumor-mri/images/cluster_2_samples.png" width={2250} height={480} alt="" sizes="1100px" /></div><span>A published MRI example</span></div>}
+        {room === "mri" && <div className={styles.scanPlate}><div className={styles.scan}><Image src="/projects/brain-tumor-mri/images/pipeline-glioma.png" width={408} height={408} alt="" sizes="195px" /></div><span>A published MRI example</span></div>}
         {room === "etf" && <div className={styles.research}><i /><i /><i /><span>Freeze</span><span>Fit</span><span>Confirm</span></div>}
         {room === "granted" && <svg viewBox="0 0 280 220" fill="none">
           <g transform="rotate(-8 140 110)">

@@ -116,7 +116,7 @@ export default function SpatialEntrance({ active, scrollRoot }: {
     </div>
     <div className={styles.portraitStage} data-scene-depart data-kinetic-occluded="false">
       <div className={styles.entranceSculpture} aria-hidden="true"><KineticSculpture kind="ribbon" active={active} scrollRoot={scrollRoot} /></div>
-      <EntrancePortrait active={active} scrollRoot={scrollRoot} portraitRef={portrait} />
+      <EntrancePortrait portraitRef={portrait} />
     </div>
       <a className={styles.scrollCue} href="#about" data-scene-depart="cue">About me <span aria-hidden="true">↓</span></a>
     </section>

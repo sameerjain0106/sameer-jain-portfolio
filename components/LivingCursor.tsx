@@ -140,23 +140,27 @@ export default memo(function LivingCursor({ room, active, paused }: { room: Room
     data-active={active} data-paused={paused} aria-hidden="true"
     style={{ "--cursor-color": colors[room] } as CSSProperties}>
     <span className={styles.position} data-cursor-position><span className={styles.bubble}>
-      <svg className={styles.shell} width="28" height="38" viewBox="0 0 28 38" focusable="false" data-cursor-arrow>
-        <defs>
-          <radialGradient id={glassId} cx="18%" cy="18%" r="100%">
-            <stop offset="0" stopColor="white" stopOpacity=".88" />
-            <stop offset=".28" stopColor="white" stopOpacity=".28" />
-            <stop offset=".5" stopColor="currentColor" stopOpacity=".28" />
-            <stop offset=".8" stopColor="currentColor" stopOpacity=".72" />
-            <stop offset="1" stopColor="currentColor" stopOpacity=".95" />
-          </radialGradient>
-        </defs>
-        <path d={arrow} className={styles.halo} />
-        <path d={arrow} className={styles.keyline} />
-        <path d={arrow} className={styles.glass} fill={`url(#${glassId})`} />
-        <path d={arrow} className={styles.innerRim} />
-        <path d="M3.3 7.1 C3.6 12.7 4 17.6 4.4 21.4" className={styles.glint} />
-        <path d="M8.7 7.7 C12.8 9.7 18.3 13.5 21.9 16.6" className={styles.reflection} />
-      </svg>
+      <span className={styles.shell}>
+        <span className={styles.halo}><svg className={styles.arrow} width="28" height="38" viewBox="0 0 28 38" focusable="false">
+          <path d={arrow} className={styles.haloStroke} />
+        </svg></span>
+        <svg className={styles.arrow} width="28" height="38" viewBox="0 0 28 38" focusable="false" data-cursor-arrow>
+          <defs>
+            <radialGradient id={glassId} cx="18%" cy="18%" r="100%">
+              <stop offset="0" stopColor="white" stopOpacity=".88" />
+              <stop offset=".28" stopColor="white" stopOpacity=".28" />
+              <stop offset=".5" stopColor="currentColor" stopOpacity=".28" />
+              <stop offset=".8" stopColor="currentColor" stopOpacity=".72" />
+              <stop offset="1" stopColor="currentColor" stopOpacity=".95" />
+            </radialGradient>
+          </defs>
+          <path d={arrow} className={styles.keyline} />
+          <path d={arrow} className={styles.glass} fill={`url(#${glassId})`} />
+          <path d={arrow} className={styles.innerRim} />
+          <path d="M3.3 7.1 C3.6 12.7 4 17.6 4.4 21.4" className={styles.glint} />
+          <path d="M8.7 7.7 C12.8 9.7 18.3 13.5 21.9 16.6" className={styles.reflection} />
+        </svg>
+      </span>
     </span></span>
     <span className={styles.contrastPosition} data-cursor-position><span className={styles.bubble}>
       <svg className={styles.contrastShell} width="28" height="38" viewBox="0 0 28 38" focusable="false">

@@ -19,9 +19,27 @@ import styles from "./SpatialWorld.module.css";
 type Mode = { kind: "idle" } | { kind: "map" } | { kind: "travel"; from: RoomId; to: RoomId };
 type World = { room: RoomId; visited: RoomId[]; mode: Mode };
 const HOLD_MS = 1050;
-let travelMotion: typeof import("gsap")["gsap"] | undefined;
-async function prepareTravelMotion() {
-  travelMotion ??= (await import("gsap")).gsap;
+// A single start time keeps the gate and the destination preview in step,
+// including a preview that mounts partway through the hold.
+function startCharge(node: HTMLElement, started: number) {
+  node.style.setProperty("--charge-offset", `${Math.min(0, started - performance.now())}ms`);
+  node.dataset.winding = "";
+}
+
+function travelFrames(x: number, y: number, incoming: boolean): Keyframe[] {
+  const stretchX = x ? .065 : -.025;
+  const stretchY = y ? .065 : -.025;
+  // Sample the original quartic slide and stretch once. The browser plays the
+  // transform on the compositor without recalculating two panels on every tick.
+  return Array.from({ length: 45 }, (_, i) => {
+    const t = i / 44;
+    const easeInOut = (p: number) => p < .5 ? 8 * p ** 4 : 1 - 8 * (1 - p) ** 4;
+    const position = (incoming ? 1 : 0) - easeInOut(t);
+    const stretch = incoming
+      ? (1 - Math.max(0, (t * 880 - 300) / 580)) ** 4
+      : easeInOut(Math.min(1, t * 880 / 380));
+    return { transform: `translate3d(${position * x}px, ${position * y}px, 0) scale(${1 + stretchX * stretch}, ${1 + stretchY * stretch})` };
+  });
 }
 const gatePaths: Record<Direction, string> = {
   left: "M7 8 Q169 150 7 292",
@@ -80,17 +98,15 @@ export default function SpatialWorld({ initialRoom }: { initialRoom: RoomId }) {
   const reducedRef = useRef(false);
   const hoveredEdge = useRef<Direction | null>(null);
   const blockedEdge = useRef<Direction | null>(null);
-  const holdFrame = useRef(0);
-  const hold = useRef<{ direction: Direction; started: number; progress: number; edge: HTMLElement | null } | null>(null);
+  const holdTimer = useRef(0);
+  const hold = useRef<{ direction: Direction; started: number; edge: HTMLElement } | null>(null);
   const preview = useRef<HTMLElement | null>(null);
   const inhibitedUntil = useRef(0);
   const finishTravel = useRef<(() => void) | null>(null);
   const pendingRoomFocus = useRef<RoomId | null>(null);
   const pendingRoomAnchor = useRef<RoomAnchor | undefined>(undefined);
-  const navigationRequest = useRef(0);
   const lastLocation = useRef("");
   worldRef.current = world;
-  const invalidateNavigation = useCallback(() => { ++navigationRequest.current; }, []);
 
   useEffect(() => {
     try { setIdlePaused(localStorage.getItem("sj-idle-motion") === "paused"); } catch { /* Storage can be unavailable in private contexts. */ }
@@ -103,16 +119,15 @@ export default function SpatialWorld({ initialRoom }: { initialRoom: RoomId }) {
 
   const setPreview = useCallback((node: HTMLElement | null) => {
     preview.current = node;
-    // A delayed React commit should show the current hold, not restart the preview.
-    node?.style.setProperty("--hold", String(hold.current?.progress ?? 0));
+    if (node && hold.current?.edge.hasAttribute("data-winding")) startCharge(node, hold.current.started);
   }, []);
 
   const cancelHold = useCallback(() => {
-    if (!hold.current && !holdFrame.current) return;
-    cancelAnimationFrame(holdFrame.current);
-    holdFrame.current = 0;
-    hold.current?.edge?.style.removeProperty("--hold");
-    preview.current?.style.setProperty("--hold", "0");
+    const pending = hold.current;
+    if (!pending) return;
+    window.clearTimeout(holdTimer.current);
+    delete pending.edge.dataset.winding;
+    if (preview.current) delete preview.current.dataset.winding;
     hold.current = null;
     setDwell(null);
   }, []);
@@ -137,29 +152,20 @@ export default function SpatialWorld({ initialRoom }: { initialRoom: RoomId }) {
     if (current.mode.kind === "travel" && !fromHistory) return;
     cancelHold();
     blockedEdge.current = hoveredEdge.current;
-    const request = ++navigationRequest.current;
-    const href = roomHref(to) + (anchor ?? "");
-    function enter() {
-      if (request !== navigationRequest.current) return;
-      const state = worldRef.current;
-      const from = state.mode.kind === "travel" ? state.mode.to : state.room;
-      pendingRoomAnchor.current = anchor;
-      const next: World = {
-        room: from,
-        visited: state.visited.includes(to) ? state.visited : [...state.visited, to],
-        mode: { kind: "travel", from, to },
-      };
-      worldRef.current = next;
-      setWorld(next);
-      const location = window.location;
-      if (!fromHistory && href !== location.pathname + location.search + location.hash) {
-        window.history.pushState(null, "", href);
-        lastLocation.current = location.href;
-      }
-    }
     const from = current.mode.kind === "travel" ? current.mode.to : current.room;
-    if (from === to || reducedRef.current || travelMotion) enter();
-    else void prepareTravelMotion().then(enter, enter);
+    pendingRoomAnchor.current = anchor;
+    const next: World = {
+      room: from,
+      visited: current.visited.includes(to) ? current.visited : [...current.visited, to],
+      mode: { kind: "travel", from, to },
+    };
+    worldRef.current = next;
+    setWorld(next);
+    const href = roomHref(to) + (anchor ?? "");
+    if (!fromHistory && href !== location.pathname + location.search + location.hash) {
+      window.history.pushState(null, "", href);
+      lastLocation.current = location.href;
+    }
   }, [cancelHold]);
 
   const followLink = (event: MouseEvent<HTMLAnchorElement>, id: RoomId, anchor?: RoomAnchor) => {
@@ -179,7 +185,6 @@ export default function SpatialWorld({ initialRoom }: { initialRoom: RoomId }) {
       const location = window.location;
       if (lastLocation.current === location.href) return;
       lastLocation.current = location.href;
-      invalidateNavigation();
       const target = roomDestination(location.search, location.hash);
       if (target.anchor || worldRef.current.mode.kind === "travel" || target.room !== worldRef.current.room || !location.hash) {
         navigate(target.room, true, target.anchor);
@@ -193,13 +198,12 @@ export default function SpatialWorld({ initialRoom }: { initialRoom: RoomId }) {
       if (target.anchor || target.room !== worldRef.current.room) navigate(target.room, true, target.anchor);
     }
     return () => {
-      invalidateNavigation();
       media.removeEventListener("change", change);
       window.removeEventListener("popstate", onHistory);
       window.removeEventListener("hashchange", onHistory);
       history.scrollRestoration = previousRestoration;
     };
-  }, [invalidateNavigation, navigate]);
+  }, [navigate]);
 
   useLayoutEffect(() => {
     if (world.mode.kind !== "travel") return;
@@ -220,8 +224,7 @@ export default function SpatialWorld({ initialRoom }: { initialRoom: RoomId }) {
       inhibitedUntil.current = performance.now() + 300;
     };
     finishTravel.current = complete;
-    const gsap = travelMotion;
-    if (!outgoing || !incoming || !gsap || reducedRef.current || trip.from === trip.to) {
+    if (!outgoing || !incoming || !incoming.animate || reducedRef.current || trip.from === trip.to) {
       complete();
       return () => { live = false; finishTravel.current = null; };
     }
@@ -230,18 +233,25 @@ export default function SpatialWorld({ initialRoom }: { initialRoom: RoomId }) {
     const length = Math.max(Math.abs(dx), Math.abs(dy), 1);
     const x = dx / length * window.innerWidth;
     const y = dy / length * window.innerHeight;
-    const stretch = { scaleX: dx ? 1.065 : .975, scaleY: dy ? 1.065 : .975 };
-    const context = gsap.context(() => {
-      gsap.set([outgoing, incoming], { willChange: "transform, filter", transformOrigin: "50% 50%" });
-      gsap.set(incoming, { x, y, ...stretch, filter: "blur(5px)" });
-      const timeline = gsap.timeline({ onComplete: complete, defaults: { ease: "power3.inOut" } });
-      timeline.to(outgoing, { x: -x, y: -y, duration: .88 }, 0)
-        .to(outgoing, { ...stretch, filter: "blur(5px)", duration: .38 }, 0)
-        .to(incoming, { x: 0, y: 0, duration: .88 }, 0)
-        .to(incoming, { scaleX: 1, scaleY: 1, filter: "blur(0px)", duration: .58, ease: "power3.out" }, .3);
-    }, root);
+    const options: KeyframeAnimationOptions = { duration: 880, fill: "both" };
+    const departure = outgoing.animate(travelFrames(x, y, false), options);
+    const arrival = incoming.animate(travelFrames(x, y, true), options);
+    // Confine the soft focus to peak travel speed, when the seam crosses the
+    // screen. Both rooms stay sharp while their content first paints or settles.
+    const blur = [outgoing, incoming].map(panel => panel.animate(
+      [{ filter: "blur(0px)" }, { filter: "blur(2px)" }, { filter: "blur(0px)" }],
+      { delay: 300, duration: 280, easing: "ease-in-out" },
+    ));
+    arrival.onfinish = complete;
     window.addEventListener("resize", complete);
-    return () => { live = false; finishTravel.current = null; window.removeEventListener("resize", complete); context.revert(); };
+    return () => {
+      live = false;
+      finishTravel.current = null;
+      window.removeEventListener("resize", complete);
+      arrival.cancel();
+      departure.cancel();
+      blur.forEach(effect => effect.cancel());
+    };
   }, [world.mode]);
 
   useEffect(() => {
@@ -263,24 +273,28 @@ export default function SpatialWorld({ initialRoom }: { initialRoom: RoomId }) {
       const selection = document.getSelection();
       return !!selection && !selection.isCollapsed && selection.toString() !== "";
     };
-    const tick = (now: number) => {
+    const scheduleHold = () => {
       const pending = hold.current;
       if (!pending) return;
-      if (worldRef.current.mode.kind !== "idle" || document.hidden || !pending.edge?.matches(":hover") || hasSelectedText()) { cancelHold(); return; }
-      // Only these two small subtrees consume hold progress; room content does not.
-      pending.started = Math.max(pending.started, inhibitedUntil.current);
-      const progress = Math.max(0, Math.min(1, (now - pending.started) / HOLD_MS));
-      if (progress !== pending.progress) {
-        pending.progress = progress;
-        const value = String(progress);
-        pending.edge?.style.setProperty("--hold", value);
-        preview.current?.style.setProperty("--hold", value);
+      window.clearTimeout(holdTimer.current);
+      const delay = inhibitedUntil.current - performance.now();
+      if (delay > 0) {
+        delete pending.edge.dataset.winding;
+        if (preview.current) delete preview.current.dataset.winding;
+        holdTimer.current = window.setTimeout(scheduleHold, Math.ceil(delay));
+        return;
       }
-      if (progress >= 1) {
-        const target = neighbor(worldRef.current.room, pending.direction);
-        cancelHold();
-        if (target) navigate(target);
-      } else holdFrame.current = requestAnimationFrame(tick);
+      if (!pending.edge.matches(":hover") || document.hidden || hasSelectedText()) { cancelHold(); return; }
+      pending.started = performance.now();
+      startCharge(pending.edge, pending.started);
+      if (preview.current) startCharge(preview.current, pending.started);
+      holdTimer.current = window.setTimeout(() => {
+        if (hold.current !== pending) return;
+        const state = worldRef.current;
+        const target = neighbor(state.room, pending.direction);
+        if (target && state.mode.kind === "idle" && !document.hidden && pending.edge.matches(":hover") && !hasSelectedText()) navigate(target);
+        else cancelHold();
+      }, HOLD_MS);
     };
     const enterFrame = (event: PointerEvent) => {
       const frame = event.target;
@@ -305,17 +319,16 @@ export default function SpatialWorld({ initialRoom }: { initialRoom: RoomId }) {
       if (!target) { cancelHold(); return; }
       if (hold.current?.direction === edge) return;
       cancelHold();
-      hold.current = {
-        direction: edge, started: performance.now(), progress: 0,
-        edge: gate ?? null,
-      };
-      if (!reducedRef.current && !travelMotion) void prepareTravelMotion().catch(() => {});
+      if (!gate) return;
+      hold.current = { direction: edge, started: 0, edge: gate };
       setDwell(edge);
-      holdFrame.current = requestAnimationFrame(tick);
+      scheduleHold();
     };
-    // A wheel gesture cancels hover. Inertial scroll only delays it so a new,
-    // intentional entry into a gate still works once the motion settles.
-    const scroll = () => { inhibitedUntil.current = performance.now() + 250; };
+    // An intentional entry can finish once wheel momentum has settled.
+    const scroll = () => {
+      inhibitedUntil.current = performance.now() + 250;
+      if (hold.current) scheduleHold();
+    };
     const wheel = (event: WheelEvent) => {
       scroll();
       cancelHold();
@@ -326,11 +339,21 @@ export default function SpatialWorld({ initialRoom }: { initialRoom: RoomId }) {
       if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
       const scroller = node?.querySelector<HTMLElement>(`[data-room-scroll="${state.room}"]`);
       if (!scroller) return;
+      if (scroller.dataset.scrollSmoothing === "wheel") {
+        // Give the active room the same wheel gesture it receives off the gate.
+        const forwarded = new WheelEvent("wheel", { deltaY: event.deltaY, deltaX: event.deltaX, deltaMode: mode, cancelable: true });
+        if (!scroller.dispatchEvent(forwarded)) return;
+      }
       const unit = mode === WheelEvent.DOM_DELTA_PAGE ? scroller.clientHeight : mode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;
       scroller.scrollBy({ top: event.deltaY * unit, behavior: "instant" });
     };
     const blur = () => { hoveredEdge.current = blockedEdge.current = null; cancelHold(); };
-    const leave = (event: PointerEvent) => { if (!event.relatedTarget) blur(); };
+    const leave = (event: PointerEvent) => {
+      if (!event.relatedTarget) { blur(); return; }
+      const gate = hold.current?.edge;
+      if (gate && event.target instanceof Node && gate.contains(event.target) &&
+          event.relatedTarget instanceof Node && !gate.contains(event.relatedTarget)) cancelHold();
+    };
     window.addEventListener("pointermove", move, { passive: true });
     window.addEventListener("pointerdown", cancelHold, { passive: true });
     window.addEventListener("pointercancel", cancelHold, { passive: true });
@@ -360,15 +383,13 @@ export default function SpatialWorld({ initialRoom }: { initialRoom: RoomId }) {
   }, [cancelHold, navigate]);
 
   const closeMap = useCallback(() => {
-    invalidateNavigation();
     setWorld(current => ({ ...current, mode: { kind: "idle" } }));
-  }, [invalidateNavigation]);
+  }, []);
   const openMap = useCallback(() => {
     if (worldRef.current.mode.kind === "travel") return;
-    invalidateNavigation();
     cancelHold();
     setWorld(current => ({ ...current, mode: { kind: "map" } }));
-  }, [cancelHold, invalidateNavigation]);
+  }, [cancelHold]);
 
   useEffect(() => {
     const modal = dialog.current;
@@ -392,7 +413,7 @@ export default function SpatialWorld({ initialRoom }: { initialRoom: RoomId }) {
   const traveling = world.mode.kind === "travel";
   const current = rooms[world.room];
   return <AmbientMotionProvider value={!idlePaused}><div ref={root} className={styles.world} data-world-room={world.room} data-world-mode={world.mode.kind} data-reduced-motion={reduced} data-idle-paused={idlePaused}
-    style={{ "--room-color": current.color } as CSSProperties}>
+    style={{ "--room-color": current.color, "--charge-duration": `${HOLD_MS}ms` } as CSSProperties}>
     <a href="#room-navigation" className={styles.skip}>Skip to room navigation</a>
     <header className={styles.header} data-no-dwell>
       <Link href="/" prefetch={false} onClick={event => followLink(event, "entrance")} className={styles.signature} aria-label="Sameer Jain, entrance">sj<span>↗</span></Link>
