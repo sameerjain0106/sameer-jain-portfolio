@@ -63,15 +63,16 @@
 .edgeContent { position: absolute; top: 50%; left: 8px; width: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; transform: translateY(-50%); pointer-events: none; }
 .edgeArrow { font-size: 29px; line-height: 1; color: var(--gate-accent); }
 .edgeName { font: 700 15px/1.1 var(--font-bricolage), sans-serif; writing-mode: vertical-rl; }
-.left { top: 50%; left: 0; transform: translateY(-50%); }
+/* The curve starts 7% inside the SVG. One extra pixel keeps the outermost pixel tappable after rounding. */
+.left { top: 50%; left: 0; transform: translate(calc(-7% - 1px), -50%); }
 .left .gateSurface { transform-origin: 7% center; }
 .left .edgeName { transform: rotate(180deg); }
-.right { top: 50%; right: 0; transform: translateY(-50%); }
+.right { top: 50%; right: 0; transform: translate(calc(7% + 1px), -50%); }
 .right .gateSurface { transform-origin: 93% center; }
 .right .edgeContent { left: auto; right: 8px; }
-.up, .down { --gate-width: clamp(292px, 26vw, 342px); --gate-height: clamp(90px, 11svh, 104px); width: var(--gate-width); height: var(--gate-height); left: 50%; transform: translateX(-50%); }
-.up { top: 0; }
-.down { bottom: 0; }
+.up, .down { --gate-width: clamp(292px, 26vw, 342px); --gate-height: clamp(90px, 11svh, 104px); width: var(--gate-width); height: var(--gate-height); left: 50%; }
+.up { top: 0; transform: translate(-50%, calc(-7% - 1px)); }
+.down { bottom: 0; transform: translate(-50%, calc(7% + 1px)); }
 .world[data-world-room="granted"] .down {
   --dock: var(--granted-dock, 0);
   --dock-inset: calc(env(safe-area-inset-bottom, 0px) * var(--dock));
