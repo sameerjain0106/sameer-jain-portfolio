@@ -42,10 +42,10 @@ const gatePaths: Record<Direction, string> = {
   down: "M8 93 Q150 -69 292 93",
 };
 const gateEdgePaths: Record<Direction, string> = {
-  left: "H0 V8",
-  right: "H100 V8",
-  up: "V0 H8",
-  down: "V100 H8",
+  left: "H-2 V8",
+  right: "H102 V8",
+  up: "V-2 H8",
+  down: "V102 H8",
 };
 
 const RoomPanel = memo(function RoomPanel({ id, active, entering, visible, hasEntered }: {
@@ -452,8 +452,7 @@ export default function SpatialWorld({ initialRoom }: { initialRoom: RoomId }) {
           style={{ "--gate-ground": rooms[target].color } as CSSProperties}
           aria-label={`${rooms[target].edgeLabel}, ${direction}. Hold pointer at the edge or activate to enter.`}>
           <svg className={styles.gateSurface} viewBox={direction === "left" || direction === "right" ? "0 0 100 300" : "0 0 300 100"} preserveAspectRatio="none" aria-hidden="true">
-            <path d={`${gatePaths[direction]} ${gateEdgePaths[direction]} Z`} fill="transparent" pointerEvents="fill" />
-            <path className={styles.gateBody} d={`${gatePaths[direction]} Z`} />
+            <path className={styles.gateBody} d={`${gatePaths[direction]} ${gateEdgePaths[direction]} Z`} />
             <path className={styles.gateCharge} d={gatePaths[direction]} pathLength="1" />
           </svg>
           <span className={styles.edgeContent}><span className={styles.edgeArrow} aria-hidden="true">{arrows[direction]}</span><span className={styles.edgeName}>{rooms[target].edgeLabel}</span></span>
