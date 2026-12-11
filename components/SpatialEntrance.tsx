@@ -38,6 +38,7 @@ export default function SpatialEntrance({ active, scrollRoot }: {
       x = y = targetX = targetY = 0;
       text.style.removeProperty("transform");
       print.style.removeProperty("transform");
+      print.style.removeProperty("--mat-tilt");
       mark.style.removeProperty("transform");
     };
     const render = (now: number) => {
@@ -56,7 +57,12 @@ export default function SpatialEntrance({ active, scrollRoot }: {
       }
 
       text.style.transform = `translate3d(${(x * 21).toFixed(2)}px, ${(y * 15).toFixed(2)}px, 0)`;
-      print.style.transform = `translate3d(${(x * 36).toFixed(2)}px, ${(y * 23).toFixed(2)}px, 0) rotate(${(x * .95).toFixed(2)}deg)`;
+      // Keep the artwork on physical pixels. Only the mat rotates as the pointer moves.
+      const dpr = window.devicePixelRatio || 1;
+      const printX = Math.round(x * 36 * dpr) / dpr;
+      const printY = Math.round(y * 23 * dpr) / dpr;
+      print.style.transform = `translate3d(${printX}px, ${printY}px, 0)`;
+      print.style.setProperty("--mat-tilt", `${(x * .95).toFixed(2)}deg`);
       mark.style.transform = `rotate(${(x * 15.75).toFixed(2)}deg)`;
       if (!settled) schedule();
     };
